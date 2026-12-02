@@ -135,8 +135,12 @@ class ZmqSocketPool(object):
                         while monitorsocket.poll(0) != 0:
                             monitorsocket.recv_multipart(zmq.NOBLOCK)
                     socket.disable_monitor()
-                except zmq.ZMQError as e:
-                    log.debug('Could not disable socket monitor, context is terminating: %s', e)
+                except Exception as e:
+                    if isinstance(e, zmq.ZMQError) and e.errno == zmq.ETERM:
+                        # Context terminating: termination already stopped the monitor.
+                        log.debug('Did not disable socket monitor, context is terminating: %s', e)
+                    else:
+                        log.exception('Caught exception when disabling socket monitor: %s', e)
             try:
                 monitorsocket.close(linger=0)
             except Exception as e:
