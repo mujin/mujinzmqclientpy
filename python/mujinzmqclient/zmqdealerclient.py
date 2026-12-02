@@ -268,6 +268,13 @@ class ZmqDealerClient(object):
 
     def _CloseSocket(self) -> None:
         if self._monitorSocket is not None:
+            # Detach monitor before closing its reader, see ZmqSocketPool._CloseSocket: else a peer disconnect before
+            # the reaper destroys the socket blocks the context's I/O thread forever.
+            if self._socket is not None:
+                try:
+                    self._socket.disable_monitor()
+                except Exception:
+                    log.exception("Caught exception when disabling socket monitor")
             try:
                 self._monitorSocket.close(linger=0)
             except Exception:

@@ -3,6 +3,7 @@
 ## 0.4.1 (2026-12-02)
 
 - Fix `ZmqSocketPool` wedging its whole ZMQ context when a peer disconnects while a socket is being closed: stop the socket monitor before closing its reader.
+- Fix the same in `ZmqDealerClient`.
 
 ## 0.4.0 (2026-11-17)
 
