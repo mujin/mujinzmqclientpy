@@ -37,6 +37,8 @@ jobs:
         # mypy follows imports into the package, so its runtime dependencies must be importable.
         # mujinwebstackclient is not published on PyPI, so install it from source.
         pip install pyzmq "git+https://github.com/mujin/mujinwebstackclientpy.git"
+        # The tests import the package, so its other runtime dependencies too, and mypy checks the tests.
+        pip install pytest msgspec six ujson
 
     - name: Lint with ruff
       run: |
@@ -46,3 +48,7 @@ jobs:
     - name: Type check with mypy
       run: |
         mypy
+
+    - name: Test with pytest
+      run: |
+        python -m pytest -v tests
