@@ -129,6 +129,11 @@ class ZmqSocketPool(object):
             # Socket already closed (context destroyed first, interpreter shutdown): its monitor went with it.
             if not socket.closed:
                 try:
+                    # Drain first. Full monitor pipe: I/O thread parks in its event send holding the lock
+                    # disable_monitor() takes, so disable_monitor() would block forever, GIL held.
+                    if not monitorsocket.closed:
+                        while monitorsocket.poll(0) != 0:
+                            monitorsocket.recv_multipart(zmq.NOBLOCK)
                     socket.disable_monitor()
                 except zmq.ZMQError as e:
                     log.debug('Could not disable socket monitor, context is terminating: %s', e)

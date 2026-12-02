@@ -273,6 +273,9 @@ class ZmqDealerClient(object):
             # Socket already closed (context destroyed first, interpreter shutdown): its monitor went with it.
             if self._socket is not None and not self._socket.closed:
                 try:
+                    # Drain first, see ZmqSocketPool._CloseSocket: a full monitor pipe blocks disable_monitor() forever.
+                    if not self._monitorSocket.closed:
+                        self._HasPeerDisconnected()
                     self._socket.disable_monitor()
                 except zmq.ZMQError as e:
                     log.debug("Could not disable socket monitor, context is terminating: %s", e)
