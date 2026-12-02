@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (2026-12-02)
+
+- Fix `ZmqSocketPool` wedging its whole ZMQ context when a peer disconnects while a socket is being closed: stop the socket monitor before closing its reader.
+
 ## 0.4.0 (2026-11-17)
 
 - Add `ZmqDealerClient`, a DEALER-based client that can have any number of requests outstanding at once, with a thread-safe `Interrupt()` to wake the owning thread.
