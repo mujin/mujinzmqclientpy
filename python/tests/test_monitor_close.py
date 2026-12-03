@@ -21,7 +21,8 @@ _PYTHON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _RunChild(case: str, client: str, timeout: float) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join([_PYTHON_DIR, os.environ.get("PYTHONPATH", "")]))
+    pythonPath = [_PYTHON_DIR] + [path for path in os.environ.get("PYTHONPATH", "").split(os.pathsep) if path]
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(pythonPath))
     try:
         return subprocess.run(
             [sys.executable, os.path.abspath(__file__), case, client],
