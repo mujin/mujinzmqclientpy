@@ -90,6 +90,29 @@ def test_PoolDiscardsTheDisconnectsOfItsUnusedSockets() -> None:
     ctx.destroy(linger=0)
 
 
+def test_HasPeerDisconnectedIsDeprecatedAndStillConsumesTheEvents() -> None:
+    """The deprecated name warns, reports a disconnect like before, and consumes the event."""
+    ctx = zmq.Context()
+    peer = _EchoPeer()
+    # Any: the test reads the pool's internals, which the class declares as None until __init__ sets them.
+    pool: Any = ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    socket = pool.AcquireSocket()
+    socket.send(b"ping")
+    assert socket.poll(3000) != 0
+    socket.recv()
+
+    peer.StopEcho()
+    peer.Drop()
+    assert pool._monitorsockets[socket].poll(5000) != 0, "no disconnect event within 5 s"
+    with pytest.warns(DeprecationWarning, match="ConsumeDisconnectEvents"):
+        assert pool.HasPeerDisconnected(socket) is True
+    assert pool.ConsumeDisconnectEvents(socket) is False
+
+    pool.ReleaseSocket(socket, reuse=False)
+    pool.Destroy()
+    ctx.destroy(linger=0)
+
+
 class _EchoPeer:
     """ROUTER echo server in its own context."""
 

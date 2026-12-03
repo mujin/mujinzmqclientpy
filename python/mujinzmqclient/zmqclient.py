@@ -6,6 +6,7 @@ import ujson
 import msgspec
 import six
 import threading
+import warnings
 
 from . import zmq
 from . import ConnectionLostError, TimeoutError, UserInterrupt, InternalError, GetMonotonicTime
@@ -147,6 +148,19 @@ class ZmqSocketPool(object):
         Returns True if there was at least one, that is if the peer disconnected from the socket since the last call for
         that socket. Call this once before sending a request to ignore the disconnects that happened before it.
         """
+        monitorsocket = self._monitorsockets.get(socket)
+        if monitorsocket is None:
+            return False
+        return ConsumeMonitorEvents(monitorsocket)
+
+    def HasPeerDisconnected(self, socket):
+        """Returns True if the peer disconnected from the socket since the last call for that socket.
+
+        The events are consumed, so call this once before sending a request to ignore the disconnects that happened before it.
+
+        Deprecated: use ConsumeDisconnectEvents(), whose name says that the events are consumed.
+        """
+        warnings.warn('HasPeerDisconnected() is deprecated, use ConsumeDisconnectEvents()', DeprecationWarning, stacklevel=2)
         monitorsocket = self._monitorsockets.get(socket)
         if monitorsocket is None:
             return False
