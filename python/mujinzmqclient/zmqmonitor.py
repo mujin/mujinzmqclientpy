@@ -57,16 +57,18 @@ def CloseMonitorSocket(socket: zmq.Socket, monitorSocket: zmq.Socket) -> None:
         socket: The monitored socket.
         monitorSocket: The socket returned by OpenMonitorSocket() for it.
     """
-    # Detach monitor before closing its reader. socket.close() only hands socket to reaper thread, monitor
-    # stays attached until reaper destroys it. Peer disconnect in that window: I/O thread blocks forever
-    # sending event to reader that no longer exists, and every socket of the context stops working.
-    # Socket already closed (context destroyed first, interpreter shutdown): its monitor went with it.
+    # Stop the monitor before closing the socket that receives its events. socket.close() only hands the socket over
+    # to the reaper thread, and the monitor stays attached until the reaper destroys it. If the peer disconnects in
+    # between, the I/O thread blocks forever sending the event, and no socket of the context works any more.
+    # If the context was destroyed first, for example at interpreter shutdown, the socket is already closed and its
+    # monitor stopped with it. socket.closed can only be trusted if the context was destroyed by this thread or before
+    # this call: destroying a shared context on another thread while a client still uses it is not supported.
     if not socket.closed:
         try:
             socket.disable_monitor()
         except Exception as e:
             if isinstance(e, zmq.ZMQError) and e.errno == zmq.ETERM:
-                # Context terminating: termination already stopped the monitor.
+                # The context is terminating, and terminating it stops the monitor.
                 log.debug("Did not disable socket monitor, context is terminating: %s", e)
             else:
                 log.exception("Caught exception when disabling socket monitor: %s", e)
