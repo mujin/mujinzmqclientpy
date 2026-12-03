@@ -141,10 +141,11 @@ class ZmqSocketPool(object):
         self._poller.unregister(socket)
         del self._pollingsockets[socket]
 
-    def HasPeerDisconnected(self, socket):
-        """Returns True if the peer disconnected from the socket since the last call for that socket.
+    def ConsumeDisconnectEvents(self, socket):
+        """Reads and discards the disconnect events queued for the socket.
 
-        The events are consumed, so call this once before sending a request to ignore the disconnects that happened before it.
+        Returns True if there was at least one, that is if the peer disconnected from the socket since the last call for
+        that socket. Call this once before sending a request to ignore the disconnects that happened before it.
         """
         monitorsocket = self._monitorsockets.get(socket)
         if monitorsocket is None:
@@ -210,7 +211,7 @@ class ZmqSocketPool(object):
         # else reads it while the client keeps using another socket. SendCommand() discards the events that happened
         # before a request anyway, so nothing is lost.
         for socket in self._availablesockets:
-            self.HasPeerDisconnected(socket)
+            self.ConsumeDisconnectEvents(socket)
 
     def AcquireSocket(self, timeout=None, checkpreemptfn=None):
         """Acquire a socket from the list of availble sockets for sending
@@ -398,7 +399,7 @@ class ZmqClient(object):
         releasesocket = True
         try:
             # Forget the disconnects that happened before this request, only the ones after it can make the reply go missing
-            self._pool.HasPeerDisconnected(self._socket)
+            self._pool.ConsumeDisconnectEvents(self._socket)
 
             # Send phase
             starttime = GetMonotonicTime()
@@ -492,7 +493,7 @@ class ZmqClient(object):
 
                 elapsedtime = GetMonotonicTime() - starttime
 
-                if self._pool.HasPeerDisconnected(self._socket):
+                if self._pool.ConsumeDisconnectEvents(self._socket):
                     # The reply could have arrived just before the peer disconnected, so poll one last time
                     if (self._socket.poll(50, zmq.POLLIN) & zmq.POLLIN) == zmq.POLLIN:
                         continue

@@ -204,7 +204,7 @@ class ZmqDealerClient(object):
                 return response
 
         # If the connection was reset, we need to invalidate existing requests and reconnect.
-        if self._monitorSocket in polledEvents and self._HasPeerDisconnected():
+        if self._monitorSocket in polledEvents and self._ConsumeDisconnectEvents():
             self._HandleDisconnect()
             return self.Receive(timeout=0)
 
@@ -295,7 +295,8 @@ class ZmqDealerClient(object):
             return None
         return frames[1]
 
-    def _HasPeerDisconnected(self) -> bool:
+    def _ConsumeDisconnectEvents(self) -> bool:
+        """Reads and discards the queued disconnect events. Returns True if there was at least one."""
         assert self._monitorSocket is not None
         return ConsumeMonitorEvents(self._monitorSocket)
 
