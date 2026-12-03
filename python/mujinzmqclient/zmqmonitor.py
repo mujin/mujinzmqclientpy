@@ -23,7 +23,7 @@ def OpenMonitorSocket(socket: zmq.Socket) -> zmq.Socket:
     """
     # Unlike socket.get_monitor_socket(), this gives the receiving socket no high water mark, so its queue never fills.
     # A full queue blocks the context's I/O thread in its next event send, and then no socket of the context works.
-    # The default queue holds 2000 events, and nobody reads the events of a socket that sits unused in a pool.
+    # The default queue holds 2000 events, and nobody reads the events of a client that sends nothing for a while.
     # The address is unique instead of being derived from the socket's file descriptor like get_monitor_socket()
     # does, because a new socket can get the descriptor of a closed one while the old monitor still holds the address.
     address = f"inproc://mujinzmqclient-monitor-{uuid.uuid4().hex}"
