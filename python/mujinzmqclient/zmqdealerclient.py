@@ -13,6 +13,9 @@ from . import ConnectionLostError
 from . import TimeoutError as MujinTimeoutError
 from . import UserInterrupt
 from . import zmq
+from .zmqmonitor import CloseMonitorSocket
+from .zmqmonitor import ConsumeMonitorEvents
+from .zmqmonitor import OpenMonitorSocket
 
 log = logging.getLogger(__name__)
 
@@ -252,7 +255,7 @@ class ZmqDealerClient(object):
         socket.setsockopt(zmq.LINGER, 0)
 
         # Need to set the monitor socket before connect to catch disconnect events
-        monitorSocket = socket.get_monitor_socket(zmq.EVENT_DISCONNECTED)
+        monitorSocket = OpenMonitorSocket(socket)
         socket.connect(self._url)
 
         poller = zmq.Poller()
@@ -268,25 +271,8 @@ class ZmqDealerClient(object):
 
     def _CloseSocket(self) -> None:
         if self._monitorSocket is not None:
-            # Detach monitor before closing its reader, see ZmqSocketPool._CloseSocket: else a peer disconnect before
-            # the reaper destroys the socket blocks the context's I/O thread forever.
-            # Socket already closed (context destroyed first, interpreter shutdown): its monitor went with it.
-            if self._socket is not None and not self._socket.closed:
-                try:
-                    # Drain first, see ZmqSocketPool._CloseSocket: a full monitor pipe blocks disable_monitor() forever.
-                    if not self._monitorSocket.closed:
-                        self._HasPeerDisconnected()
-                    self._socket.disable_monitor()
-                except Exception as e:
-                    if isinstance(e, zmq.ZMQError) and e.errno == zmq.ETERM:
-                        # Context terminating: termination already stopped the monitor.
-                        log.debug("Did not disable socket monitor, context is terminating: %s", e)
-                    else:
-                        log.exception("Caught exception when disabling socket monitor")
-            try:
-                self._monitorSocket.close(linger=0)
-            except Exception:
-                log.exception("Caught exception when closing monitor socket")
+            assert self._socket is not None  # _EnsureSocket() sets both
+            CloseMonitorSocket(self._socket, self._monitorSocket)
             self._monitorSocket = None
 
         if self._socket is not None:
@@ -311,11 +297,7 @@ class ZmqDealerClient(object):
 
     def _HasPeerDisconnected(self) -> bool:
         assert self._monitorSocket is not None
-        hasDisconnected = False
-        while self._monitorSocket.poll(0) != 0:
-            self._monitorSocket.recv_multipart(zmq.NOBLOCK)
-            hasDisconnected = True
-        return hasDisconnected
+        return ConsumeMonitorEvents(self._monitorSocket)
 
     def _HandleDisconnect(self) -> None:
         """Keeps any responses that landed just before the disconnect, then replaces the socket."""

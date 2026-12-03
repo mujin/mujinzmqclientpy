@@ -9,6 +9,7 @@ import threading
 
 from . import zmq
 from . import ConnectionLostError, TimeoutError, UserInterrupt, InternalError, GetMonotonicTime
+from .zmqmonitor import CloseMonitorSocket, ConsumeMonitorEvents, OpenMonitorSocket
 import weakref
 import logging
 log = logging.getLogger(__name__)
@@ -107,7 +108,7 @@ class ZmqSocketPool(object):
         socket.setsockopt(zmq.TCP_KEEPALIVE_IDLE, 2)  # The interval between the last data packet sent (simple ACKs are not considered data) and the first keepalive probe; after the connection is marked to need keepalive, this counter is not used any further
         socket.setsockopt(zmq.TCP_KEEPALIVE_INTVL, 2)  # The interval between subsequential keepalive probes, regardless of what the connection has exchanged in the meantime
         socket.setsockopt(zmq.TCP_KEEPALIVE_CNT, 2)  # The number of unacknowledged probes to send before considering the connection dead and notifying the application layer
-        monitorsocket = socket.get_monitor_socket(zmq.EVENT_DISCONNECTED)  # has to be set up before connect to catch every disconnect
+        monitorsocket = OpenMonitorSocket(socket)  # has to be set up before connect to catch every disconnect
         socket.connect(self._url)
         assert (socket not in self._sockets)
         self._sockets[socket] = True
@@ -123,28 +124,7 @@ class ZmqSocketPool(object):
         del self._sockets[socket]
         monitorsocket = self._monitorsockets.pop(socket, None)
         if monitorsocket is not None:
-            # Detach monitor before closing its reader. socket.close() only hands socket to reaper thread, monitor
-            # stays attached until reaper destroys it. Peer disconnect in that window: I/O thread blocks forever
-            # sending event to reader that no longer exists, and every socket of the context stops working.
-            # Socket already closed (context destroyed first, interpreter shutdown): its monitor went with it.
-            if not socket.closed:
-                try:
-                    # Drain first. Full monitor pipe: I/O thread parks in its event send holding the lock
-                    # disable_monitor() takes, so disable_monitor() would block forever, GIL held.
-                    if not monitorsocket.closed:
-                        while monitorsocket.poll(0) != 0:
-                            monitorsocket.recv_multipart(zmq.NOBLOCK)
-                    socket.disable_monitor()
-                except Exception as e:
-                    if isinstance(e, zmq.ZMQError) and e.errno == zmq.ETERM:
-                        # Context terminating: termination already stopped the monitor.
-                        log.debug('Did not disable socket monitor, context is terminating: %s', e)
-                    else:
-                        log.exception('Caught exception when disabling socket monitor: %s', e)
-            try:
-                monitorsocket.close(linger=0)
-            except Exception as e:
-                log.exception('Caught exception when closing monitor socket: %s', e)
+            CloseMonitorSocket(socket, monitorsocket)
         try:
             # Make sure we do not linger when closing socket
             socket.close(linger=0)
@@ -169,11 +149,7 @@ class ZmqSocketPool(object):
         monitorsocket = self._monitorsockets.get(socket)
         if monitorsocket is None:
             return False
-        disconnected = False
-        while monitorsocket.poll(0) != 0:
-            monitorsocket.recv_multipart(zmq.NOBLOCK)
-            disconnected = True
-        return disconnected
+        return ConsumeMonitorEvents(monitorsocket)
 
     def _GetSocketFromFileDescriptor(self, fileDescriptor):
         """Convert file descriptor (int) to socket object
