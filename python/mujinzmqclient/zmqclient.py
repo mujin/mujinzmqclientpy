@@ -10,7 +10,7 @@ import warnings
 
 from . import zmq
 from . import ConnectionLostError, TimeoutError, UserInterrupt, InternalError, GetMonotonicTime
-from .zmqmonitor import CloseMonitorSocket, ConsumeMonitorEvents, OpenMonitorSocket
+from . import zmqmonitor
 import weakref
 import logging
 log = logging.getLogger(__name__)
@@ -109,7 +109,7 @@ class ZmqSocketPool(object):
         socket.setsockopt(zmq.TCP_KEEPALIVE_IDLE, 2)  # The interval between the last data packet sent (simple ACKs are not considered data) and the first keepalive probe; after the connection is marked to need keepalive, this counter is not used any further
         socket.setsockopt(zmq.TCP_KEEPALIVE_INTVL, 2)  # The interval between subsequential keepalive probes, regardless of what the connection has exchanged in the meantime
         socket.setsockopt(zmq.TCP_KEEPALIVE_CNT, 2)  # The number of unacknowledged probes to send before considering the connection dead and notifying the application layer
-        monitorsocket = OpenMonitorSocket(socket)  # has to be set up before connect to catch every disconnect
+        monitorsocket = zmqmonitor.OpenMonitorSocket(socket)  # has to be set up before connect to catch every disconnect
         socket.connect(self._url)
         assert (socket not in self._sockets)
         self._sockets[socket] = True
@@ -125,7 +125,7 @@ class ZmqSocketPool(object):
         del self._sockets[socket]
         monitorsocket = self._monitorsockets.pop(socket, None)
         if monitorsocket is not None:
-            CloseMonitorSocket(socket, monitorsocket)
+            zmqmonitor.CloseMonitorSocket(socket, monitorsocket)
         try:
             # Make sure we do not linger when closing socket
             socket.close(linger=0)
@@ -151,7 +151,7 @@ class ZmqSocketPool(object):
         monitorsocket = self._monitorsockets.get(socket)
         if monitorsocket is None:
             return False
-        return ConsumeMonitorEvents(monitorsocket)
+        return zmqmonitor.ConsumeMonitorEvents(monitorsocket)
 
     def HasPeerDisconnected(self, socket):
         """Returns True if the peer disconnected from the socket since the last call for that socket.
@@ -164,7 +164,7 @@ class ZmqSocketPool(object):
         monitorsocket = self._monitorsockets.get(socket)
         if monitorsocket is None:
             return False
-        return ConsumeMonitorEvents(monitorsocket)
+        return zmqmonitor.ConsumeMonitorEvents(monitorsocket)
 
     def _GetSocketFromFileDescriptor(self, fileDescriptor):
         """Convert file descriptor (int) to socket object

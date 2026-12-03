@@ -15,9 +15,8 @@ from typing import Any
 import pytest
 import zmq
 
-from mujinzmqclient.zmqclient import ZmqClient
-from mujinzmqclient.zmqclient import ZmqSocketPool
-from mujinzmqclient.zmqdealerclient import ZmqDealerClient
+from mujinzmqclient import zmqclient
+from mujinzmqclient import zmqdealerclient
 
 _PYTHON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -61,7 +60,7 @@ def test_PoolDiscardsTheDisconnectsOfItsUnusedSockets() -> None:
     ctx = zmq.Context()
     peer = _EchoPeer()
     # Any: the test reads the pool's internals, which the class declares as None until __init__ sets them.
-    pool: Any = ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    pool: Any = zmqclient.ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
     # Acquire both sockets before releasing either, so that the pool holds two, and give each one a round trip.
     sockets = [pool.AcquireSocket(), pool.AcquireSocket()]
     for socket in sockets:
@@ -95,7 +94,7 @@ def test_HasPeerDisconnectedIsDeprecatedAndStillConsumesTheEvents() -> None:
     ctx = zmq.Context()
     peer = _EchoPeer()
     # Any: the test reads the pool's internals, which the class declares as None until __init__ sets them.
-    pool: Any = ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    pool: Any = zmqclient.ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
     socket = pool.AcquireSocket()
     socket.send(b"ping")
     assert socket.poll(3000) != 0
@@ -138,14 +137,14 @@ class _EchoPeer:
         self._ctx.term()
 
 
-def _OpenClient(client: str, ctx: zmq.Context, port: int) -> ZmqClient | ZmqDealerClient:
+def _OpenClient(client: str, ctx: zmq.Context, port: int) -> zmqclient.ZmqClient | zmqdealerclient.ZmqDealerClient:
     """Returns a client on ctx that has completed one round trip with the peer on port."""
     url = "tcp://127.0.0.1:%d" % port
     if client == "pool":
-        poolClient = ZmqClient(url=url, ctx=ctx)
+        poolClient = zmqclient.ZmqClient(url=url, ctx=ctx)
         assert poolClient.SendCommand({"command": "ping"}, timeout=3.0) == {"command": "ping"}
         return poolClient
-    dealerClient = ZmqDealerClient(url=url, ctx=ctx)
+    dealerClient = zmqdealerclient.ZmqDealerClient(url=url, ctx=ctx)
     dealerClient.Send(b"ping")
     assert dealerClient.Receive(timeout=3.0) == b"ping"
     return dealerClient

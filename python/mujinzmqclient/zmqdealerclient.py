@@ -13,9 +13,7 @@ from . import ConnectionLostError
 from . import TimeoutError as MujinTimeoutError
 from . import UserInterrupt
 from . import zmq
-from .zmqmonitor import CloseMonitorSocket
-from .zmqmonitor import ConsumeMonitorEvents
-from .zmqmonitor import OpenMonitorSocket
+from . import zmqmonitor
 
 log = logging.getLogger(__name__)
 
@@ -255,7 +253,7 @@ class ZmqDealerClient(object):
         socket.setsockopt(zmq.LINGER, 0)
 
         # Need to set the monitor socket before connect to catch disconnect events
-        monitorSocket = OpenMonitorSocket(socket)
+        monitorSocket = zmqmonitor.OpenMonitorSocket(socket)
         socket.connect(self._url)
 
         poller = zmq.Poller()
@@ -272,7 +270,7 @@ class ZmqDealerClient(object):
     def _CloseSocket(self) -> None:
         if self._monitorSocket is not None:
             assert self._socket is not None  # _EnsureSocket() sets both
-            CloseMonitorSocket(self._socket, self._monitorSocket)
+            zmqmonitor.CloseMonitorSocket(self._socket, self._monitorSocket)
             self._monitorSocket = None
 
         if self._socket is not None:
@@ -298,7 +296,7 @@ class ZmqDealerClient(object):
     def _ConsumeDisconnectEvents(self) -> bool:
         """Reads and discards the queued disconnect events. Returns True if there was at least one."""
         assert self._monitorSocket is not None
-        return ConsumeMonitorEvents(self._monitorSocket)
+        return zmqmonitor.ConsumeMonitorEvents(self._monitorSocket)
 
     def _HandleDisconnect(self) -> None:
         """Keeps any responses that landed just before the disconnect, then replaces the socket."""
