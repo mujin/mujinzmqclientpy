@@ -2,8 +2,8 @@
 
 ## 0.4.1 (2026-12-02)
 
-- Fix `ZmqSocketPool` wedging its whole ZMQ context when a peer disconnects while a socket is being closed: stop the socket monitor before closing its reader.
-- Fix the same in `ZmqDealerClient`.
+- Fix `ZmqSocketPool` and `ZmqDealerClient` wedging their whole ZMQ context when a peer disconnects while a socket is being closed: stop the socket monitor before closing its reader.
+- Fix the same wedge after 2000 unread disconnects, for example while a socket sits idle and its peer keeps accepting and dropping connections: the socket monitor's event queue no longer has a limit. Unread events take memory until the socket is used or closed.
 
 ## 0.4.0 (2026-11-17)
 
