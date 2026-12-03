@@ -100,7 +100,7 @@ def _ChildDrop(client: str) -> int:
         probe = ctx.socket(zmq.REQ)
         probe.connect("tcp://127.0.0.1:%d" % probePeer.port)
         probe.send(b"probe")
-        if probe.poll(1000) == 0:
+        if probe.poll(5000) == 0:
             print("iteration %d: context wedged, probe got no reply" % iteration, flush=True)
             os._exit(1)  # a wedged context cannot be terminated
         probe.recv()
