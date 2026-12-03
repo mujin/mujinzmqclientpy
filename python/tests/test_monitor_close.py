@@ -165,8 +165,11 @@ def _ProbeReplies(ctx: zmq.Context) -> bool:
     return True
 
 
-def _ChildDrop(client: str) -> int:
-    """Destroy() then drop the peer at once, 40 times; a new socket on the same context must still get a reply."""
+def _RunDropCase(client: str) -> int:
+    """Destroys a client, then drops its peer at once, 40 times.
+
+    A new socket on the same context must still get a reply each time.
+    """
     for iteration in range(40):
         ctx = zmq.Context()
         peer = _EchoPeer()
@@ -183,8 +186,8 @@ def _ChildDrop(client: str) -> int:
     return 0
 
 
-def _ChildIdle(client: str) -> int:
-    """Leave a client idle while its peer drops more connections than a bounded monitor queue holds.
+def _RunIdleCase(client: str) -> int:
+    """Leaves a client idle while its peer drops more connections than a bounded monitor queue holds.
 
     A new socket on the same context must still get a reply, before and after the client's Destroy().
     """
@@ -232,4 +235,4 @@ def _ChildIdle(client: str) -> int:
 
 if __name__ == "__main__":
     caseName, clientName = sys.argv[1], sys.argv[2]
-    sys.exit(_ChildDrop(clientName) if caseName == "drop" else _ChildIdle(clientName))
+    sys.exit(_RunDropCase(clientName) if caseName == "drop" else _RunIdleCase(clientName))
