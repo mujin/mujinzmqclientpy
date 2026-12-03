@@ -206,6 +206,12 @@ class ZmqSocketPool(object):
             self._StopPollingSocket(socket)
             self._CloseSocket(socket)
 
+        # Discard the disconnect events of the sockets that wait unused. Their monitor queue has no limit, and nothing
+        # else reads it while the client keeps using another socket. SendCommand() discards the events that happened
+        # before a request anyway, so nothing is lost.
+        for socket in self._availablesockets:
+            self.HasPeerDisconnected(socket)
+
     def AcquireSocket(self, timeout=None, checkpreemptfn=None):
         """Acquire a socket from the list of availble sockets for sending
         """

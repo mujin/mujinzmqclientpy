@@ -10,11 +10,13 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any
 
 import pytest
 import zmq
 
 from mujinzmqclient.zmqclient import ZmqClient
+from mujinzmqclient.zmqclient import ZmqSocketPool
 from mujinzmqclient.zmqdealerclient import ZmqDealerClient
 
 _PYTHON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,6 +50,44 @@ def test_CloseWhilePeerDropsKeepsContextWorking(client: str) -> None:
 def test_IdleClientWithUnreadDisconnectsKeepsContextWorking(client: str) -> None:
     result = _RunChild("idle", client, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_PoolDiscardsTheDisconnectsOfItsUnusedSockets() -> None:
+    """A socket that waits unused in the pool must not keep its disconnect events while the pool is in use.
+
+    The monitor queue has no limit, so events that nobody reads take memory for as long as the socket waits. One
+    disconnect per socket cannot fill a queue, so this case runs in this process.
+    """
+    ctx = zmq.Context()
+    peer = _EchoPeer()
+    # Any: the test reads the pool's internals, which the class declares as None until __init__ sets them.
+    pool: Any = ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    # Acquire both sockets before releasing either, so that the pool holds two, and give each one a round trip.
+    sockets = [pool.AcquireSocket(), pool.AcquireSocket()]
+    for socket in sockets:
+        socket.send(b"ping")
+        assert socket.poll(3000) != 0
+        socket.recv()
+        pool.ReleaseSocket(socket)
+    deadline = time.monotonic() + 3
+    while len(pool._availablesockets) < 2:
+        assert time.monotonic() < deadline, "the released sockets did not become available"
+        pool._Poll(timeout=50)
+
+    peer.StopEcho()
+    peer.Drop()
+    for socket in sockets:
+        assert pool._monitorsockets[socket].poll(5000) != 0, "no disconnect event within 5 s"
+
+    # Using the pool must read the events of the socket that stays unused.
+    usedSocket = pool.AcquireSocket()
+    (unusedSocket,) = pool._availablesockets
+    assert unusedSocket is not usedSocket
+    assert pool._monitorsockets[unusedSocket].poll(0) == 0, "the unused socket still holds its disconnect event"
+
+    pool.ReleaseSocket(usedSocket, reuse=False)
+    pool.Destroy()
+    ctx.destroy(linger=0)
 
 
 class _EchoPeer:
