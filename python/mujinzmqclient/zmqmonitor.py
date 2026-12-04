@@ -53,6 +53,9 @@ def ConsumeMonitorEvents(monitorSocket: zmq.Socket) -> bool:
 def CloseMonitorSocket(socket: zmq.Socket, monitorSocket: zmq.Socket) -> None:
     """Stops monitoring a socket and closes the socket that received its events. The monitored socket stays open.
 
+    If the monitor cannot be stopped, the receiving socket is left open instead: closing it while the monitor is still
+    attached would block the context's I/O thread at the next event.
+
     Args:
         socket: The monitored socket.
         monitorSocket: The socket returned by OpenMonitorSocket() for it.
@@ -71,7 +74,10 @@ def CloseMonitorSocket(socket: zmq.Socket, monitorSocket: zmq.Socket) -> None:
                 # The context is terminating, and terminating it stops the monitor.
                 log.debug("Did not disable socket monitor, context is terminating: %s", e)
             else:
-                log.exception("Caught exception when disabling socket monitor: %s", e)
+                # The monitor is still attached. Leave its reader open, and leak it, so that the next event still has
+                # a receiver and the I/O thread does not block sending it.
+                log.exception("Caught exception when disabling socket monitor, leaving its reader open: %s", e)
+                return
     try:
         monitorSocket.close(linger=0)
     except Exception as e:

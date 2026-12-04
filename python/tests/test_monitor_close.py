@@ -11,12 +11,14 @@ import sys
 import threading
 import time
 from typing import Any
+from typing import cast
 
 import pytest
 import zmq
 
 from mujinzmqclient import zmqclient
 from mujinzmqclient import zmqdealerclient
+from mujinzmqclient import zmqmonitor
 
 _PYTHON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -110,6 +112,24 @@ def test_HasPeerDisconnectedIsDeprecatedAndStillConsumesTheEvents() -> None:
     pool.ReleaseSocket(socket, reuse=False)
     pool.Destroy()
     ctx.destroy(linger=0)
+
+
+def test_CloseMonitorSocketLeavesTheReaderOpenWhenTheMonitorCannotBeStopped() -> None:
+    """Closing the reader of a monitor that is still attached would wedge the context at the next event."""
+
+    class _SocketThatCannotStopItsMonitor:
+        closed = False
+
+        def disable_monitor(self) -> None:
+            raise zmq.ZMQError(zmq.EINVAL)
+
+    ctx = zmq.Context()
+    monitorSocket = ctx.socket(zmq.PAIR)
+    try:
+        zmqmonitor.CloseMonitorSocket(cast("zmq.Socket", _SocketThatCannotStopItsMonitor()), monitorSocket)
+        assert not monitorSocket.closed
+    finally:
+        ctx.destroy(linger=0)
 
 
 class _EchoPeer:
