@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from typing import Any
+from typing import Iterator
 from typing import cast
 
 import pytest
@@ -53,22 +54,44 @@ def test_IdleClientWithUnreadDisconnectsKeepsContextWorking(client: str) -> None
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_PoolDiscardsTheDisconnectsOfItsUnusedSockets() -> None:
+@pytest.fixture(name="poolAndPeer")
+def _CreatePoolAndPeer() -> Iterator[tuple[Any, "_EchoPeer"]]:
+    """Yields a pool on its own context and the echo peer it connects to, and tears both down even if the test fails.
+
+    The pool is typed Any because the tests read its internals, which the class declares as None until __init__.
+    """
+    ctx = zmq.Context()
+    peer = _EchoPeer()
+    pool: Any = zmqclient.ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    try:
+        yield pool, peer
+    finally:
+        try:
+            pool.Destroy()  # Raises if a failed test did not release a socket; the context below closes it then.
+        finally:
+            ctx.destroy(linger=0)
+            peer.StopEcho()
+            peer.Drop()
+
+
+def _RoundTrip(socket: zmq.Socket) -> None:
+    """Sends one request through the echo peer and receives its reply within 3 s."""
+    socket.send(b"ping")
+    assert socket.poll(3000) != 0, "no reply within 3 s"
+    socket.recv()
+
+
+def test_PoolDiscardsTheDisconnectsOfItsUnusedSockets(poolAndPeer: tuple[Any, "_EchoPeer"]) -> None:
     """A socket that waits unused in the pool must not keep its disconnect events while the pool is in use.
 
     The monitor queue has no limit, so events that nobody reads take memory for as long as the socket waits. One
     disconnect per socket cannot fill a queue, so this case runs in this process.
     """
-    ctx = zmq.Context()
-    peer = _EchoPeer()
-    # Any: the test reads the pool's internals, which the class declares as None until __init__ sets them.
-    pool: Any = zmqclient.ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    pool, peer = poolAndPeer
     # Acquire both sockets before releasing either, so that the pool holds two, and give each one a round trip.
     sockets = [pool.AcquireSocket(), pool.AcquireSocket()]
     for socket in sockets:
-        socket.send(b"ping")
-        assert socket.poll(3000) != 0
-        socket.recv()
+        _RoundTrip(socket)
         pool.ReleaseSocket(socket)
     deadline = time.monotonic() + 3
     while len(pool._availablesockets) < 2:
@@ -87,20 +110,13 @@ def test_PoolDiscardsTheDisconnectsOfItsUnusedSockets() -> None:
     assert pool._monitorsockets[unusedSocket].poll(0) == 0, "the unused socket still holds its disconnect event"
 
     pool.ReleaseSocket(usedSocket, reuse=False)
-    pool.Destroy()
-    ctx.destroy(linger=0)
 
 
-def test_HasPeerDisconnectedIsDeprecatedAndStillConsumesTheEvents() -> None:
+def test_HasPeerDisconnectedIsDeprecatedAndStillConsumesTheEvents(poolAndPeer: tuple[Any, "_EchoPeer"]) -> None:
     """The deprecated name warns, reports a disconnect like before, and consumes the event."""
-    ctx = zmq.Context()
-    peer = _EchoPeer()
-    # Any: the test reads the pool's internals, which the class declares as None until __init__ sets them.
-    pool: Any = zmqclient.ZmqSocketPool("tcp://127.0.0.1:%d" % peer.port, ctx=ctx)
+    pool, peer = poolAndPeer
     socket = pool.AcquireSocket()
-    socket.send(b"ping")
-    assert socket.poll(3000) != 0
-    socket.recv()
+    _RoundTrip(socket)
 
     peer.StopEcho()
     peer.Drop()
@@ -110,8 +126,6 @@ def test_HasPeerDisconnectedIsDeprecatedAndStillConsumesTheEvents() -> None:
     assert pool.ConsumeDisconnectEvents(socket) is False
 
     pool.ReleaseSocket(socket, reuse=False)
-    pool.Destroy()
-    ctx.destroy(linger=0)
 
 
 def test_CloseMonitorSocketLeavesTheReaderOpenWhenTheMonitorCannotBeStopped() -> None:
@@ -153,6 +167,8 @@ class _EchoPeer:
         self._thread.join()
 
     def Drop(self) -> None:
+        if self._ctx.closed:
+            return  # Already dropped by the test; the fixture drops it again on teardown.
         self._router.close(linger=0)
         self._ctx.term()
 
