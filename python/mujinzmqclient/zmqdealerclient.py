@@ -13,6 +13,7 @@ from . import ConnectionLostError
 from . import TimeoutError as MujinTimeoutError
 from . import UserInterrupt
 from . import zmq
+from . import zmqmonitor
 
 log = logging.getLogger(__name__)
 
@@ -201,9 +202,11 @@ class ZmqDealerClient(object):
                 return response
 
         # If the connection was reset, we need to invalidate existing requests and reconnect.
-        if self._monitorSocket in polledEvents and self._HasPeerDisconnected():
-            self._HandleDisconnect()
-            return self.Receive(timeout=0)
+        if self._monitorSocket in polledEvents:
+            assert self._monitorSocket is not None
+            if zmqmonitor.ConsumeMonitorEvents(self._monitorSocket):
+                self._HandleDisconnect()
+                return self.Receive(timeout=0)
 
         return None
 
@@ -252,7 +255,7 @@ class ZmqDealerClient(object):
         socket.setsockopt(zmq.LINGER, 0)
 
         # Need to set the monitor socket before connect to catch disconnect events
-        monitorSocket = socket.get_monitor_socket(zmq.EVENT_DISCONNECTED)
+        monitorSocket = zmqmonitor.OpenMonitorSocket(socket)
         socket.connect(self._url)
 
         poller = zmq.Poller()
@@ -267,14 +270,12 @@ class ZmqDealerClient(object):
         return socket
 
     def _CloseSocket(self) -> None:
-        if self._monitorSocket is not None:
-            try:
-                self._monitorSocket.close(linger=0)
-            except Exception:
-                log.exception("Caught exception when closing monitor socket")
-            self._monitorSocket = None
-
         if self._socket is not None:
+            # Stop the monitor before closing the socket it monitors. _EnsureSocket() sets both, so there is no monitor
+            # without a socket.
+            if self._monitorSocket is not None:
+                zmqmonitor.CloseMonitorSocket(self._socket, self._monitorSocket)
+                self._monitorSocket = None
             try:
                 self._socket.close(linger=0)
             except Exception:
@@ -293,14 +294,6 @@ class ZmqDealerClient(object):
             )
             return None
         return frames[1]
-
-    def _HasPeerDisconnected(self) -> bool:
-        assert self._monitorSocket is not None
-        hasDisconnected = False
-        while self._monitorSocket.poll(0) != 0:
-            self._monitorSocket.recv_multipart(zmq.NOBLOCK)
-            hasDisconnected = True
-        return hasDisconnected
 
     def _HandleDisconnect(self) -> None:
         """Keeps any responses that landed just before the disconnect, then replaces the socket."""
