@@ -268,12 +268,12 @@ class ZmqDealerClient(object):
         return socket
 
     def _CloseSocket(self) -> None:
-        if self._monitorSocket is not None:
-            assert self._socket is not None  # _EnsureSocket() sets both
-            zmqmonitor.CloseMonitorSocket(self._socket, self._monitorSocket)
-            self._monitorSocket = None
-
         if self._socket is not None:
+            # Stop the monitor before closing the socket it monitors. _EnsureSocket() sets both, so there is no monitor
+            # without a socket.
+            if self._monitorSocket is not None:
+                zmqmonitor.CloseMonitorSocket(self._socket, self._monitorSocket)
+                self._monitorSocket = None
             try:
                 self._socket.close(linger=0)
             except Exception:
