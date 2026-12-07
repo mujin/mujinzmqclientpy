@@ -6,9 +6,11 @@ import ujson
 import msgspec
 import six
 import threading
+import warnings
 
 from . import zmq
 from . import ConnectionLostError, TimeoutError, UserInterrupt, InternalError, GetMonotonicTime
+from . import zmqmonitor
 import weakref
 import logging
 log = logging.getLogger(__name__)
@@ -107,7 +109,7 @@ class ZmqSocketPool(object):
         socket.setsockopt(zmq.TCP_KEEPALIVE_IDLE, 2)  # The interval between the last data packet sent (simple ACKs are not considered data) and the first keepalive probe; after the connection is marked to need keepalive, this counter is not used any further
         socket.setsockopt(zmq.TCP_KEEPALIVE_INTVL, 2)  # The interval between subsequential keepalive probes, regardless of what the connection has exchanged in the meantime
         socket.setsockopt(zmq.TCP_KEEPALIVE_CNT, 2)  # The number of unacknowledged probes to send before considering the connection dead and notifying the application layer
-        monitorsocket = socket.get_monitor_socket(zmq.EVENT_DISCONNECTED)  # has to be set up before connect to catch every disconnect
+        monitorsocket = zmqmonitor.OpenMonitorSocket(socket)  # has to be set up before connect to catch every disconnect
         socket.connect(self._url)
         assert (socket not in self._sockets)
         self._sockets[socket] = True
@@ -123,10 +125,7 @@ class ZmqSocketPool(object):
         del self._sockets[socket]
         monitorsocket = self._monitorsockets.pop(socket, None)
         if monitorsocket is not None:
-            try:
-                monitorsocket.close(linger=0)  # closing the socket below is what stops the monitoring
-            except Exception as e:
-                log.exception('Caught exception when closing monitor socket: %s', e)
+            zmqmonitor.CloseMonitorSocket(socket, monitorsocket)
         try:
             # Make sure we do not linger when closing socket
             socket.close(linger=0)
@@ -143,19 +142,29 @@ class ZmqSocketPool(object):
         self._poller.unregister(socket)
         del self._pollingsockets[socket]
 
-    def HasPeerDisconnected(self, socket):
-        """Returns True if the peer disconnected from the socket since the last call for that socket.
+    def ConsumeDisconnectEvents(self, socket):
+        """Reads and discards the disconnect events queued for the socket.
 
-        The events are consumed, so call this once before sending a request to ignore the disconnects that happened before it.
+        Returns True if there was at least one, that is if the peer disconnected from the socket since the last call for
+        that socket. Call this once before sending a request to ignore the disconnects that happened before it.
         """
         monitorsocket = self._monitorsockets.get(socket)
         if monitorsocket is None:
             return False
-        disconnected = False
-        while monitorsocket.poll(0) != 0:
-            monitorsocket.recv_multipart(zmq.NOBLOCK)
-            disconnected = True
-        return disconnected
+        return zmqmonitor.ConsumeMonitorEvents(monitorsocket)
+
+    def HasPeerDisconnected(self, socket):
+        """Returns True if the peer disconnected from the socket since the last call for that socket.
+
+        The events are consumed, so call this once before sending a request to ignore the disconnects that happened before it.
+
+        Deprecated: use ConsumeDisconnectEvents(), whose name says that the events are consumed.
+        """
+        warnings.warn('HasPeerDisconnected() is deprecated, use ConsumeDisconnectEvents()', DeprecationWarning, stacklevel=2)
+        monitorsocket = self._monitorsockets.get(socket)
+        if monitorsocket is None:
+            return False
+        return zmqmonitor.ConsumeMonitorEvents(monitorsocket)
 
     def _GetSocketFromFileDescriptor(self, fileDescriptor):
         """Convert file descriptor (int) to socket object
@@ -211,6 +220,12 @@ class ZmqSocketPool(object):
             socket = timedoutsockets.pop()
             self._StopPollingSocket(socket)
             self._CloseSocket(socket)
+
+        # Discard the disconnect events of the sockets that wait unused. Their monitor queue has no limit, and nothing
+        # else reads it while the client keeps using another socket. SendCommand() discards the events that happened
+        # before a request anyway, so nothing is lost.
+        for socket in self._availablesockets:
+            self.ConsumeDisconnectEvents(socket)
 
     def AcquireSocket(self, timeout=None, checkpreemptfn=None):
         """Acquire a socket from the list of availble sockets for sending
@@ -398,7 +413,7 @@ class ZmqClient(object):
         releasesocket = True
         try:
             # Forget the disconnects that happened before this request, only the ones after it can make the reply go missing
-            self._pool.HasPeerDisconnected(self._socket)
+            self._pool.ConsumeDisconnectEvents(self._socket)
 
             # Send phase
             starttime = GetMonotonicTime()
@@ -492,7 +507,7 @@ class ZmqClient(object):
 
                 elapsedtime = GetMonotonicTime() - starttime
 
-                if self._pool.HasPeerDisconnected(self._socket):
+                if self._pool.ConsumeDisconnectEvents(self._socket):
                     # The reply could have arrived just before the peer disconnected, so poll one last time
                     if (self._socket.poll(50, zmq.POLLIN) & zmq.POLLIN) == zmq.POLLIN:
                         continue
