@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 (2026-12-09)
+
+- Build with the setuptools helpers from `mujinbuildcommon` instead of importing them through `mujincommon`, which is often not installed yet when this package builds. The build then fell back to plain setuptools without saying so. Under jhbuild a missing `mujinbuildcommon` is now a build error; other builds still fall back to plain setuptools.
+
 ## 0.4.1 (2026-12-02)
 
 - Fix `ZmqSocketPool` and `ZmqDealerClient` wedging their whole ZMQ context when a peer disconnects while a socket is being closed: stop the socket monitor before closing its reader.
