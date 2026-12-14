@@ -35,11 +35,14 @@ def _CreateContext() -> Iterator[zmq.Context]:
 
 
 def test_SocketLimitsHowLongAConnectAttemptWaits(context: zmq.Context) -> None:
-    client = zmqdealerclient.ZmqDealerClient(url="tcp://127.0.0.1:1", ctx=context)
+    client = zmqdealerclient.ZmqDealerClient(
+        url="tcp://127.0.0.1:1",
+        ctx=context,
+        connectTimeoutMs=_TEST_CONNECT_TIMEOUT_MS,
+    )
     try:
         socket = client._EnsureSocket()
-        assert socket.getsockopt(zmq.CONNECT_TIMEOUT) == zmqdealerclient.ZmqDealerClient.CONNECT_TIMEOUT_MS
-        assert zmqdealerclient.ZmqDealerClient.CONNECT_TIMEOUT_MS > 0
+        assert socket.getsockopt(zmq.CONNECT_TIMEOUT) == _TEST_CONNECT_TIMEOUT_MS
     finally:
         client.Destroy()
 
@@ -47,8 +50,6 @@ def test_SocketLimitsHowLongAConnectAttemptWaits(context: zmq.Context) -> None:
 def test_RequestQueuedWhileConnectIsUnansweredIsSentOnceServerAnswers(
     context: zmq.Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(zmqdealerclient.ZmqDealerClient, "CONNECT_TIMEOUT_MS", _TEST_CONNECT_TIMEOUT_MS)
-
     # A listener with a full accept queue drops every further SYN without answering, like an unroutable address.
     # A backlog of 0 queues exactly one connection, which the filler takes and nobody ever accepts.
     listener = pysocket.socket(pysocket.AF_INET, pysocket.SOCK_STREAM)
@@ -60,7 +61,11 @@ def test_RequestQueuedWhileConnectIsUnansweredIsSentOnceServerAnswers(
     # The listener queues the filler once the final ACK of its handshake arrives
     time.sleep(0.1)
 
-    client = zmqdealerclient.ZmqDealerClient(url="tcp://127.0.0.1:%d" % port, ctx=context)
+    client = zmqdealerclient.ZmqDealerClient(
+        url="tcp://127.0.0.1:%d" % port,
+        ctx=context,
+        connectTimeoutMs=_TEST_CONNECT_TIMEOUT_MS,
+    )
     router = None
     try:
         assert client.Send(b"request") == 0
