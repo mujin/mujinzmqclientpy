@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3 (2026-12-14)
+
+- Add a connect timeout to `ZmqDealerClient` so that it doesn't stall for up up to two minutes if the first connect attempt is lost
+
 ## 0.4.2 (2026-12-09)
 
 - Build with the setuptools helpers from `mujinbuildcommon` instead of importing them through `mujincommon`, which is often not installed yet when this package builds. The build then fell back to plain setuptools without saying so. Under jhbuild a missing `mujinbuildcommon` is now a build error; other builds still fall back to plain setuptools.

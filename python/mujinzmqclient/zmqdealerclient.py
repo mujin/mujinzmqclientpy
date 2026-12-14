@@ -28,6 +28,10 @@ class ZmqDealerClient(object):
     The client is owned by a single thread. The only method that is safe to call from other threads is Interrupt().
     """
 
+    # How long one TCP connect attempt may wait for the server to answer before ZMQ abandons it and tries again.
+    # Without a limit, a connect whose SYN is lost waits out the kernel retry timeout, blocking all queued requests.
+    CONNECT_TIMEOUT_MS = 3000
+
     # Defaults allow Destroy() to run on an instance whose constructor did not finish.
     _url: str = ""
     _ctx: Optional[zmq.Context] = None
@@ -253,6 +257,10 @@ class ZmqDealerClient(object):
         socket.setsockopt(zmq.TCP_KEEPALIVE_INTVL, 2)
         socket.setsockopt(zmq.TCP_KEEPALIVE_CNT, 2)
         socket.setsockopt(zmq.LINGER, 0)
+
+        # Retry an unanswered connect on a fresh connection rather than waiting for the kernel to give up on it.
+        # The abandoned attempt is not a disconnect: requests already queued stay queued and go out once connected.
+        socket.setsockopt(zmq.CONNECT_TIMEOUT, self.CONNECT_TIMEOUT_MS)
 
         # Need to set the monitor socket before connect to catch disconnect events
         monitorSocket = zmqmonitor.OpenMonitorSocket(socket)
