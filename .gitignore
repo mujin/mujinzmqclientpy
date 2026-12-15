@@ -1,0 +1,20 @@
+# emacs
+*~
+\#*\#
+*\#*
+
+# python
+*.pyc
+*.pyo
+
+# vim
+*.swo
+*.swp
+*.swa
+
+#pytest
+.pytest_cache
+__pycache__
+
+/.cache
+*egg-info

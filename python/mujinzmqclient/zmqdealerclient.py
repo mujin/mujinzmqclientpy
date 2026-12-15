@@ -36,6 +36,10 @@ class ZmqDealerClient(object):
     _monitorSocket: Optional[zmq.Socket] = None
     _poller: Optional[zmq.Poller] = None
 
+    # How long one TCP connect attempt may wait for the server to answer before ZMQ abandons it and tries again.
+    # Without a limit, a connect whose SYN is lost waits out the kernel retry timeout, blocking all queued requests.
+    _connectTimeoutMs: float
+
     # Incremented whenever the socket is replaced after a disconnect.
     # Responses to requests sent on an earlier generation can never arrive,
     # since the server addresses them to a peer that no longer exists.
@@ -63,6 +67,7 @@ class ZmqDealerClient(object):
         port: int = 0,
         ctx: Optional[zmq.Context] = None,
         url: Optional[str] = None,
+        connectTimeoutMs: float = 3_000,
     ) -> None:
         """
         Creates a new client. The connection is opened lazily on the first Send().
@@ -83,6 +88,7 @@ class ZmqDealerClient(object):
         self._socket = None
         self._monitorSocket = None
         self._poller = None
+        self._connectTimeoutMs = connectTimeoutMs
         self._connectionGeneration = 0
         self._receivedResponses = collections.deque()
         self._isConnectionLostPending = False
@@ -253,6 +259,10 @@ class ZmqDealerClient(object):
         socket.setsockopt(zmq.TCP_KEEPALIVE_INTVL, 2)
         socket.setsockopt(zmq.TCP_KEEPALIVE_CNT, 2)
         socket.setsockopt(zmq.LINGER, 0)
+
+        # Retry an unanswered connect on a fresh connection rather than waiting for the kernel to give up on it.
+        # The abandoned attempt is not a disconnect: requests already queued stay queued and go out once connected.
+        socket.setsockopt(zmq.CONNECT_TIMEOUT, self._connectTimeoutMs)
 
         # Need to set the monitor socket before connect to catch disconnect events
         monitorSocket = zmqmonitor.OpenMonitorSocket(socket)
